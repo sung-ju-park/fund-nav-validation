@@ -1,5 +1,7 @@
 # 펀드 기준가 계산·검증 프로젝트
 
+[![tests](https://github.com/sung-ju-park/fund-nav-validation/actions/workflows/tests.yml/badge.svg)](https://github.com/sung-ju-park/fund-nav-validation/actions/workflows/tests.yml)
+
 펀드는 매일 **"오늘 1좌(펀드 한 조각)의 값은 얼마"** 를 계산해서 알려야 합니다. 이 값을 **기준가**라고 합니다.
 이 프로젝트는 실제 은행주 주가로 그 기준가를 직접 계산해 보고, 계산이 틀렸을 때 **알리기 전에 잡아내는 방법**을 만들어 본 것입니다.
 
@@ -133,6 +135,8 @@ python scripts/make_chart.py        # 그래프 다시 그리기 (matplotlib 필
 ```
 
 그래프를 그릴 때만 matplotlib이 필요하고, 나머지는 파이썬 기본 기능만 씁니다.
+
+GitHub에 코드를 올릴 때마다 `tests/test_engine.py`와 `tests/test_rules.py`가 파이썬 3.10·3.12에서 자동으로 실행됩니다(위 tests 배지). 시세 원본은 저장소에 없어서, 실제 주가로 돌리는 `run_real.py`·`run_injection.py`는 위 명령으로 직접 실행합니다.
 
 KODEX 은행 구성종목 자료는 운용사 홈페이지에서 날짜별로 보는 것이라 저장소에는 **형식 예시 3일치**(`data/example/`)만 넣었습니다.
 어디서 받는지, PDF 기준일과 보유 기준일의 관계, CU당 좌수, 현금·분배금 입력 방식, 예상 출력은 [docs/etf_replication_guide.md](docs/etf_replication_guide.md)에 정리했습니다.

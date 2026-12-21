@@ -1,0 +1,25 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      # 시세 원본(data/raw)은 저장소에 없으므로, 원본 없이 돌아가는 테스트만 실행합니다.
+      # 실제 주가로 돌리는 run_real.py·run_injection.py는 README의 '직접 실행하기'를 따라 PC에서 실행합니다.
+      - name: 장부 = 재계산 (가상 데이터)
+        run: python tests/test_engine.py
+      - name: 실무 규칙·경계조건·실수 9종 탐지
+        run: python tests/test_rules.py
+      - name: 입력 예시 파일 형식 확인
+        run: python -c "import json; j=json.load(open('data/example/kodex_bank_pdf.example.json', encoding='utf-8')); assert j['cu_units']==50000 and len(j['pdf'])==3"

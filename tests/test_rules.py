@@ -89,7 +89,7 @@ def test_dividend_filter_by_date_verification():
     assert {(d.code, d.ex_date) for d in only} <= {(d.code, d.ex_date) for d in allv}
 
 
-def test_date_verified_column_is_strict(tmp_dir=None):
+def test_date_verified_column_is_strict():
     # date_verified가 비어 있거나 true가 아닌 값이면 '미확인'으로 처리해야 한다
     import tempfile
     from fundnav.market import is_date_verified, load_dividends
@@ -102,10 +102,11 @@ def test_date_verified_column_is_strict(tmp_dir=None):
                 "A,A,2026-07-10,2026-07-31,100,true\n"
                 "B,B,2026-07-10,2026-07-31,100,\n"
                 "C,C,2026-07-10,2026-07-31,100,maybe\n")
-    with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8") as f:
-        f.write(csv_text)
-    only = load_dividends(Path(f.name), include_unverified_dates=False)
-    assert [d.code for d in only] == ["A"]
+    with tempfile.TemporaryDirectory() as d:          # 끝나면 임시 폴더째 자동 삭제
+        path = Path(d) / "dividends.csv"
+        path.write_text(csv_text, encoding="utf-8")
+        only = load_dividends(path, include_unverified_dates=False)
+    assert [x.code for x in only] == ["A"]
 
 
 def test_distribution_drop_day_boundaries():
