@@ -62,5 +62,5 @@ def load_dividends(path: Path) -> list[Dividend]:
             # 지급일을 확인하지 못한 건은 기간 안에 입금되지 않은 것으로 둔다(미수배당금으로 남음)
             pay = to_date(r["pay_date"]) if r.get("pay_date") else date.max
             out.append(Dividend(r["code"], r["name"], to_date(r["ex_date"]), pay,
-                                Decimal(r["dps"]), r.get("source", "")))
+                                Decimal(r["dps"]), r.get("source_url") or r.get("source", "")))
     return out

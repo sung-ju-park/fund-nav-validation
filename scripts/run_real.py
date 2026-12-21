@@ -29,6 +29,8 @@ def market_cap_weights(day) -> dict[str, Decimal]:
 
 def make_orders(cal, seed=2026):
     rnd = random.Random(seed)
+    # 최초 설정: 첫 데이터일(6/1) 15:30 전 신청 → 신청일을 제1영업일로 세어 제2영업일(6/2)
+    # 기준가 1,000원으로 설정된다. 그래서 6/1 순자산은 0원이고 운용은 6/2부터 시작한다.
     orders = [Order("S0", cal[0], "설정", amount=Decimal(10_000_000_000))]
     for k, d in enumerate(cal[1:-6], 1):
         if rnd.random() < 0.35:
@@ -56,7 +58,7 @@ if __name__ == "__main__":
     tr = trustee_recalc(book, divs, eng.trades, orders, eng.cal)
     mism = [(r.day, r.published_nav, t.nav) for r, t in zip(recs, tr) if r.published_nav != t.nav]
     print("영업일", len(recs), "| 체결", len(eng.trades), "| 설정·환매", len(orders))
-    print("기준가 첫날/마지막", recs[0].published_nav, recs[-1].published_nav, "| 장부≠신탁업자", len(mism))
+    print("기준가 첫날/마지막", recs[0].published_nav, recs[-1].published_nav, "| 장부≠재계산", len(mism))
     print("대차일치", eng.L.trial_balance_ok(), "| 순자산=자본", eng.L.net_assets() == eng.L.equity_side())
     fs = [f for f in run_checks(eng, tr, divs) if f.severity != "정보"]
     from collections import Counter

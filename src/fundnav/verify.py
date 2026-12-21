@@ -1,8 +1,10 @@
 """검증 엔진.
 
-1) 신탁업자 방식 독립 재계산: 원장(분개)을 쓰지 않고, 체결내역·종가·배당표·주문 원장만으로
-   보유수량 x 종가 + 현금 + 미수 - 미지급을 처음부터 다시 계산해 기준가를 따로 만든다.
-2) 공고 전 점검 규칙(R1~R7): 사무관리 실무의 기준가 점검 항목을 코드로 옮긴 것.
+1) 별도 재계산 엔진: 복식부기 원장(분개)을 쓰지 않고, 체결 내역·종가·배당표·주문만으로
+   보유수량 x 종가 + 현금 + 미수 - 미지급을 처음부터 다시 계산해 기준가·현금·보유수량을 따로 만든다.
+   신탁업자·예탁결제원의 대사 업무를 참고해 설계했지만, 실제 외부 기관의 원장이나 잔고 시스템에
+   연결한 것은 아니다. 입력 데이터(종가·배당표·주문·체결 내역)와 결제·보수 규칙은 원장과 같다.
+2) 공고 전 점검 규칙(R1~R9): 기준가 점검 항목을 코드로 옮긴 것.
 """
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ from datetime import date
 from decimal import Decimal
 
 from . import rules as R
-from .fund import FEE_ACCOUNTS, FundEngine, Order, Trade
+from .fund import FundEngine, Order, Trade
 from .market import Dividend, PriceBook
 
 
@@ -136,20 +138,20 @@ def run_checks(eng: FundEngine, trustee: list[TrusteeDay], dividends: list[Divid
 
     # R1 대차·순자산 일치 (원장 전체)
     if not led.trial_balance_ok() or led.net_assets() != led.equity_side():
-        F.append(Finding(recs[-1].day, "R1 대차평균", "시정요구", "차변 합계와 대변 합계 또는 순자산과 자본측 합계가 다름"))
+        F.append(Finding(recs[-1].day, "R1 대차일치", "시정요구", "차변 합계와 대변 합계 또는 순자산과 자본측 합계가 다름"))
 
     for i, r in enumerate(recs):
         t = tdays[r.day]
-        # R2 신탁업자 대사 (공고 기준가 비교)
+        # R2 기준가 대사: 공고 기준가 vs 재계산 기준가 (한도는 신탁업자 확인 기준 0.3%)
         gap = abs(r.published_nav - t.nav) / t.nav
         if gap > R.TRUSTEE_TOLERANCE:
-            F.append(Finding(r.day, "R2 신탁업자 대사", "시정요구",
+            F.append(Finding(r.day, "R2 기준가 대사", "시정요구",
                              f"공고 {r.published_nav} vs 재계산 {t.nav} (편차 {gap*10000:.1f}bp > 30bp)"))
         elif gap > limit:
-            F.append(Finding(r.day, "R2 신탁업자 대사", "경고",
-                             f"공고 {r.published_nav} vs 재계산 {t.nav} (편차 {gap*10000:.1f}bp, 정정 기준 {limit*10000:.0f}bp 초과)"))
+            F.append(Finding(r.day, "R2 기준가 대사", "경고",
+                             f"공고 {r.published_nav} vs 재계산 {t.nav} (편차 {gap*10000:.1f}bp, 재공고 판단 기준 {limit*10000:.0f}bp 초과)"))
         elif gap > 0:
-            F.append(Finding(r.day, "R2 신탁업자 대사", "정보",
+            F.append(Finding(r.day, "R2 기준가 대사", "정보",
                              f"공고 {r.published_nav} vs 재계산 {t.nav} (편차 {gap*10000:.2f}bp)"))
         if i == 0:
             continue
@@ -159,7 +161,6 @@ def run_checks(eng: FundEngine, trustee: list[TrusteeDay], dividends: list[Divid
             prev_pub = recs[i - 1].published_nav
             fund_ret = (r.published_nav - prev_pub) / prev_pub
             pp = recs[i - 2]
-            mv_prev = sum((q * eng.book.prices[c][pp.day] for c, q in pp.holdings.items() if q), Decimal(0))
             exp = Decimal(0)
             if pp.close_net_assets > 0:
                 for c, q in pp.holdings.items():
@@ -176,7 +177,7 @@ def run_checks(eng: FundEngine, trustee: list[TrusteeDay], dividends: list[Divid
             if abs(diff_bp) > explain_tol_bp:
                 F.append(Finding(r.day, "R3 수익률 설명력", "경고",
                                  f"기준가 변동 {fund_ret*100:.3f}% vs 보유종목 기대 {exp*100:.3f}% (차이 {diff_bp:.1f}bp)"))
-        # R4 가격 이상: 상하한가(±30%) 밖 변동, 또는 보유종목 가격이 전일과 같고 시장 다른 종목은 움직임
+        # R4 가격 이상: 평가에 쓴 가격이 전일 대비 ±30%(가격제한폭)를 넘거나, 거래소 종가와 다름
         for c, pused in r.prices_used.items():
             pprev = p.prices_used.get(c)
             if pused is None or pprev is None:
@@ -194,14 +195,16 @@ def run_checks(eng: FundEngine, trustee: list[TrusteeDay], dividends: list[Divid
                 exp_a = R.floor_won(p.close_net_assets * R.FEE_RATES[k] * days / R.FEE_DAY_COUNT)
                 if a != exp_a:
                     F.append(Finding(r.day, "R5 보수 재계산", "경고", f"{k} 계상 {a} vs 약정 보수율로 계산 {exp_a}"))
-        # R9 보유수량 대사: 원장 보유수량 vs 예탁결제원(체결 확인서 기준) 잔고
+        # R9 보유수량 대사: 원장 보유수량 vs 재계산 엔진이 체결 확인서로 쌓은 보유수량
+        #    (예탁결제원 잔고 대사를 흉내 낸 것으로, 실제 예탁원 데이터가 아님)
         book_q = {c: q for c, q in r.holdings.items() if q}
         if book_q != t.qty:
             diff = {c: book_q.get(c, 0) - t.qty.get(c, 0) for c in set(book_q) | set(t.qty) if book_q.get(c, 0) != t.qty.get(c, 0)}
-            F.append(Finding(r.day, "R9 보유수량 대사", "시정요구", f"원장-예탁 잔고 차이(주) {diff}"))
-        # R8 현금 대사: 원장 현금 vs 신탁업자(보관기관) 잔고
+            F.append(Finding(r.day, "R9 보유수량 대사", "시정요구", f"원장-재계산 보유수량 차이(주) {diff}"))
+        # R8 현금 대사: 원장 현금 vs 재계산 엔진이 체결·주문·배당으로 따로 계산한 현금
+        #    (수탁은행 잔고 대사를 흉내 낸 것으로, 실제 은행 잔고가 아님)
         if r.cash != t.cash:
-            F.append(Finding(r.day, "R8 현금 대사", "시정요구", f"원장 현금 {r.cash} vs 보관기관 잔고 {t.cash}"))
+            F.append(Finding(r.day, "R8 현금 대사", "시정요구", f"원장 현금 {r.cash} vs 재계산 현금 {t.cash}"))
     # R6 좌수 대사: 판매사 기록(설정·환매 좌수 누계)과 원장 원본
     sub = sum((x["units"] for x in eng.order_log if x["kind"] == "설정"), Decimal(0))
     red = sum((x["units"] for x in eng.order_log if x["kind"] == "환매"), Decimal(0))

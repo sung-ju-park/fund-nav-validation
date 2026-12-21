@@ -21,7 +21,7 @@ out = ROOT / "reports"
 out.mkdir(exist_ok=True)
 with open(out / "injection_trials.csv", "w", newline="", encoding="utf-8-sig") as f:
     w = csv.writer(f)
-    w.writerow(["오류유형", "주입일", "대상", "탐지규칙", "최초탐지규칙", "최초탐지일", "최대기준가오차_bp", "공고전탐지", "정정공고대상(20bp)", "시정요구대상(30bp)"])
+    w.writerow(["오류유형", "주입일", "대상", "탐지규칙", "최초탐지규칙", "최초탐지일", "최대기준가오차_bp", "공고전탐지", "재공고판단기준초과(20bp)", "시정요구대상(30bp)"])
     for t in trials:
         w.writerow([t.etype, t.inject_day, t.target, "|".join(t.detected_by), "|".join(t.first_rules),
                     t.first_detect_day, round(t.max_nav_err_bp, 2), t.caught_before_publish, t.over_correction_limit, t.over_trustee_limit])
@@ -29,7 +29,7 @@ agg = defaultdict(list)
 for t in trials:
     agg[t.etype].append(t)
 print("오류 없는 실행의 경고:", len(clean))
-print(f"{'유형':<16}탐지  공고전탐지  중앙bp  최대bp  정정대상  최초탐지 규칙")
+print(f"{'유형':<16}탐지  공고전탐지  중앙bp  최대bp  재공고기준초과  최초탐지 규칙")
 summary = []
 for k, v in agg.items():
     det = sum(1 for t in v if t.detected_by)
@@ -45,5 +45,5 @@ for k, v in agg.items():
     summary.append([k, ERROR_TYPES[k], f"{det}/{len(v)}", f"{same}/{len(v)}", round(med, 1), round(bps[-1], 1), f"{corr}/{len(v)}", dict(first)])
 with open(out / "injection_summary.csv", "w", newline="", encoding="utf-8-sig") as f:
     w = csv.writer(f)
-    w.writerow(["오류유형", "설명", "탐지", "틀린기준가_공고전탐지", "중앙값_bp", "최대_bp", "정정공고대상", "최초탐지규칙(횟수)"])
+    w.writerow(["오류유형", "설명", "탐지", "틀린기준가_공고전탐지", "중앙값_bp", "최대_bp", "재공고판단기준초과", "최초탐지규칙(횟수)"])
     w.writerows(summary)

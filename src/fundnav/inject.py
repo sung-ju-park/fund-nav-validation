@@ -33,7 +33,7 @@ class Trial:
     first_detect_day: date | None
     max_nav_err_bp: float
     caught_before_publish: bool     # 틀린 기준가가 처음 공고되는 날(또는 그 전)에 잡았는지
-    over_correction_limit: bool   # 정정 공고 대상(국내주식형 20bp) 여부
+    over_correction_limit: bool   # 변경 전후 차이가 재공고 판단 기준(국내주식형 20bp)을 넘는지
     over_trustee_limit: bool      # 신탁업자 시정요구(30bp) 여부
 
 

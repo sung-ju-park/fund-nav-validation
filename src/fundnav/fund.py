@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import calendar as _cal
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -123,7 +122,6 @@ class FundEngine:
     def run(self) -> list[DayRecord]:
         prev_close_na = Decimal(0)
         prev_units = Decimal(0)
-        prev_nav = R.INITIAL_NAV
         # 기준가 적용일별로 주문 정리
         by_nav_day: dict[date, list[Order]] = {}
         for o in self.orders:

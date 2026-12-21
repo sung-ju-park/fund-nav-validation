@@ -5,7 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from fundnav.fund import Faults, FundEngine, Order  # noqa: E402
+from fundnav.fund import FundEngine, Order  # noqa: E402
 from fundnav.market import Dividend, PriceBook  # noqa: E402
 from fundnav.verify import run_checks, trustee_recalc  # noqa: E402
 
@@ -33,6 +33,7 @@ def synthetic(n_days=60, seed=1):
 def build(faults=None):
     book, days = synthetic()
     w = {"A": Decimal("0.5"), "B": Decimal("0.2"), "C": Decimal("0.3")}
+    # 최초 설정: 첫날 마감 전 신청 → 제2영업일(둘째 날) 기준가 1,000원으로 설정. 첫날 순자산은 0원
     orders = [Order("S0", days[0], "설정", amount=Decimal(5_000_000_000))]
     rnd = random.Random(7)
     for k, d in enumerate(days[1:-5], 1):
@@ -42,16 +43,13 @@ def build(faults=None):
         if rnd.random() < 0.3:
             orders.append(Order(f"R{k}", d, "환매", units=Decimal(rnd.randint(50, 200)) * 1_000_000,
                                 before_cutoff=rnd.random() < 0.7))
-    # 최초 설정은 당일 기준가(1,000원)로 처리되도록 마감 전 신청을 전 영업일로 본다
     divs = [Dividend("A", "A", days[20], days[40], Decimal(800), "test")]
     eng = FundEngine(book, divs, w, orders, days[0], days[-1], faults=faults)
-    # 최초 설정을 첫날에 바로 반영하기 위해 첫 주문은 기준가 적용일이 첫날이 되도록 조정
     return eng, book, divs, orders, days
 
 
 def test_clean_run_matches_trustee():
     eng, book, divs, orders, days = build()
-    eng.orders = [Order("S0", days[0], "설정", amount=Decimal(5_000_000_000))] + eng.orders[1:]
     recs = eng.run()
     tr = trustee_recalc(book, divs, eng.trades, eng.orders, eng.cal)
     assert len(recs) == len(tr)
