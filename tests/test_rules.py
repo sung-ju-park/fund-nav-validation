@@ -79,6 +79,16 @@ def test_all_nine_error_types_caught_before_publication():
     assert not missed, missed
 
 
+def test_dividend_filter_by_date_verification():
+    from fundnav.market import load_dividends
+    path = ROOT / "data" / "reference" / "dividends.csv"
+    allv = load_dividends(path)
+    only = load_dividends(path, include_unverified_dates=False)
+    assert len(only) < len(allv)
+    assert all(d.date_verified for d in only)
+    assert {(d.code, d.ex_date) for d in only} <= {(d.code, d.ex_date) for d in allv}
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_") and callable(v)]
     for t in tests:

@@ -51,9 +51,11 @@ class Dividend:
     pay_date: date
     dps: Decimal         # 주당 배당금(원)
     source: str
+    date_verified: bool = True   # 배당락일·기준일을 출처로 확인했는지 (dividends.csv의 verified 열)
 
 
-def load_dividends(path: Path) -> list[Dividend]:
+def load_dividends(path: Path, include_unverified_dates: bool = True) -> list[Dividend]:
+    """배당표 읽기. include_unverified_dates=False면 날짜를 확인하지 못한 배당은 뺀다."""
     out = []
     with open(path, encoding="utf-8-sig") as f:
         for r in csv.DictReader(f):
@@ -61,6 +63,9 @@ def load_dividends(path: Path) -> list[Dividend]:
                 continue
             # 지급일을 확인하지 못한 건은 기간 안에 입금되지 않은 것으로 둔다(미수배당금으로 남음)
             pay = to_date(r["pay_date"]) if r.get("pay_date") else date.max
+            date_ok = "날짜: 미확인" not in r.get("verified", "")
+            if not date_ok and not include_unverified_dates:
+                continue
             out.append(Dividend(r["code"], r["name"], to_date(r["ex_date"]), pay,
-                                Decimal(r["dps"]), r.get("source_url") or r.get("source", "")))
+                                Decimal(r["dps"]), r.get("source_url") or r.get("source", ""), date_ok))
     return out

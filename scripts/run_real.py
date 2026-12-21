@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from fundnav.fund import FundEngine, Order          # noqa: E402
 from fundnav.market import PriceBook, load_dividends, to_date  # noqa: E402
-from fundnav.verify import run_checks, trustee_recalc  # noqa: E402
+from fundnav.verify import run_checks, recalc_without_ledger  # noqa: E402
 
 RAW = ROOT / "data" / "raw"
 
@@ -56,7 +56,7 @@ def build():
 if __name__ == "__main__":
     eng, book, divs, orders, cal = build()
     recs = eng.run()
-    tr = trustee_recalc(book, divs, eng.trades, orders, eng.cal)
+    tr = recalc_without_ledger(book, divs, eng.trades, orders, eng.cal)
     mism = [(r.day, r.published_nav, t.nav) for r, t in zip(recs, tr) if r.published_nav != t.nav]
     print("영업일", len(recs), "| 체결", len(eng.trades), "| 설정·환매", len(orders))
     print("기준가 첫날/마지막", recs[0].published_nav, recs[-1].published_nav, "| 장부≠재계산", len(mism))

@@ -17,9 +17,9 @@ from .fund import FundEngine, Order, Trade
 from .market import Dividend, PriceBook
 
 
-# ── 1. 독립 재계산 ───────────────────────────────────────
+# ── 1. 별도 재계산 (장부 없이, 같은 입력으로) ─────────────────
 @dataclass
-class TrusteeDay:
+class RecalcDay:
     day: date
     nav: Decimal
     net_assets: Decimal
@@ -29,8 +29,8 @@ class TrusteeDay:
     qty: dict = field(default_factory=dict)
 
 
-def trustee_recalc(book: PriceBook, dividends: list[Dividend], trades: list[Trade], orders: list[Order],
-                   cal: list[date]) -> list[TrusteeDay]:
+def recalc_without_ledger(book: PriceBook, dividends: list[Dividend], trades: list[Trade], orders: list[Order],
+                          cal: list[date]) -> list[RecalcDay]:
     idx = {d: i for i, d in enumerate(cal)}
 
     def nth(d: date, n: int) -> date | None:
@@ -47,7 +47,7 @@ def trustee_recalc(book: PriceBook, dividends: list[Dividend], trades: list[Trad
     accrued_int = Decimal(0)
     accrued_fee = {k: Decimal(0) for k in R.FEE_RATES}
     nav_by_day: dict[date, Decimal] = {}
-    out: list[TrusteeDay] = []
+    out: list[RecalcDay] = []
     trades_by_day: dict[date, list[Trade]] = {}
     for t in trades:
         trades_by_day.setdefault(t.day, []).append(t)
@@ -114,7 +114,7 @@ def trustee_recalc(book: PriceBook, dividends: list[Dividend], trades: list[Trad
         mv = sum((q * book.prices[c][d] for c, q in qty.items() if q), Decimal(0))
         na = (mv + cash + accrued_int + sum(x[1] for x in pending_sell) + sum(x[1] for x in pending_div)
               - sum(x[1] for x in pending_buy) - sum(x[1] for x in pending_red) - sum(accrued_fee.values(), Decimal(0)))
-        out.append(TrusteeDay(d, nav, na, units, fee_today, cash, {c: q for c, q in qty.items() if q}))
+        out.append(RecalcDay(d, nav, na, units, fee_today, cash, {c: q for c, q in qty.items() if q}))
         prev_na, prev_units, prev_cash = na, units, cash
     return out
 
@@ -128,11 +128,11 @@ class Finding:
     detail: str
 
 
-def run_checks(eng: FundEngine, trustee: list[TrusteeDay], dividends: list[Dividend],
+def run_checks(eng: FundEngine, recalc: list[RecalcDay], dividends: list[Dividend],
                explain_tol_bp: Decimal = Decimal(20)) -> list[Finding]:
     F: list[Finding] = []
     recs = eng.records
-    tdays = {t.day: t for t in trustee}
+    tdays = {t.day: t for t in recalc}
     limit = R.CORRECTION_LIMIT[eng.fund_type]
     led = eng.L
 

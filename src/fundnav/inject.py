@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from .fund import Faults, FundEngine, Order
 from .market import Dividend, PriceBook
-from .verify import run_checks, trustee_recalc
+from .verify import run_checks, recalc_without_ledger
 
 ERROR_TYPES = {
     "가격 자릿수 오입력(x10)": "보유 종목 하나의 평가가격을 10배로 입력",
@@ -105,7 +105,7 @@ def run_experiment(book: PriceBook, dividends: list[Dividend], weights: dict, or
                    start: date, end: date, n_trials: int = 30, seed: int = 42) -> tuple[list[Trial], list]:
     clean = FundEngine(book, dividends, weights, orders, start, end)
     clean.run()
-    tr_clean = trustee_recalc(book, dividends, clean.trades, orders, clean.cal)
+    tr_clean = recalc_without_ledger(book, dividends, clean.trades, orders, clean.cal)
     base = {(f.day, f.rule, f.detail) for f in run_checks(clean, tr_clean, dividends)}
     clean_findings = [f for f in run_checks(clean, tr_clean, dividends) if f.severity != "정보"]
     true_nav = {r.day: r.published_nav for r in clean.records}
@@ -117,7 +117,7 @@ def run_experiment(book: PriceBook, dividends: list[Dividend], weights: dict, or
             faults, d0, target = make_faults(etype, clean, dividends, rnd)
             eng = FundEngine(book, dividends, weights, orders, start, end, faults=faults)
             eng.run()
-            tr = trustee_recalc(book, dividends, eng.trades, orders, eng.cal)
+            tr = recalc_without_ledger(book, dividends, eng.trades, orders, eng.cal)
             fs = [f for f in run_checks(eng, tr, dividends)
                   if f.severity != "정보" and (f.day, f.rule, f.detail) not in base and f.day >= d0]
             rules = sorted({f.rule for f in fs})

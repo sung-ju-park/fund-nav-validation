@@ -32,13 +32,20 @@ def parse_prices(s: str, year_prefix: str = "") -> dict[str, D]:
     return {year_prefix + k: D(v) for k, v in (x.split(":") for x in s.split(",") if x)}
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--input", default=str(RAW / "kodex_bank_pdf.json"), help="구성종목·분배금 JSON")
-    ap.add_argument("--out", default=None, help="결과 CSV (기본: reports/etf_replication.csv, 예시 입력이면 *_example.csv)")
-    args = ap.parse_args()
+def load_dividend_events(include_unverified_dates: bool = True) -> list[tuple[str, str, D]]:
+    """배당표 → [(배당락일 YYYYMMDD, 종목, 주당배당금)]."""
+    out = []
+    for r in csv.DictReader(open(ROOT / "data" / "reference" / "dividends.csv", encoding="utf-8-sig")):
+        if not r.get("ex_date"):
+            continue
+        if not include_unverified_dates and "날짜: 미확인" in r.get("verified", ""):
+            continue
+        out.append((r["ex_date"].replace("-", ""), r["code"], D(r["dps"])))
+    return out
 
-    inp = Path(args.input)
+
+def replicate(inp: Path, divs: list[tuple[str, str, D]] | None = None, quiet: bool = False):
+    """구성종목 JSON으로 날짜별 재현 기준가를 계산해 (rows, dist)를 돌려준다."""
     if not inp.exists():
         sys.exit(f"입력 파일이 없습니다: {inp}\n"
                  "구성종목(PDF) 자료를 준비하는 방법은 docs/etf_replication_guide.md 를 보세요.\n"
@@ -48,6 +55,9 @@ def main() -> None:
             sys.exit(f"{RAW / need} 가 없습니다. 먼저 python scripts/collect_data.py 를 실행하세요.")
 
     j = json.load(open(inp, encoding="utf-8"))
+    for key in ("cu_units", "pdf"):
+        if key not in j:
+            sys.exit(f"입력 파일에 '{key}' 항목이 없습니다. docs/etf_replication_guide.md 의 형식을 확인하세요.")
     CU = D(j["cu_units"])
     px: dict[str, dict[str, D]] = {}
     for r in csv.DictReader(open(RAW / "stock_prices.csv", encoding="utf-8-sig")):
@@ -59,26 +69,47 @@ def main() -> None:
         px["006220"] = parse_prices(j["jeju"], "2026")
     etf = {r["basDt"]: r for r in csv.DictReader(open(RAW / "etf_prices.csv", encoding="utf-8-sig"))}
     cal = sorted(etf)
+    pos = {d: i for i, d in enumerate(cal)}
     dist = {b: D(a) for b, _, a in j.get("distributions", [])}
-    divs = []  # (배당락일 YYYYMMDD, 종목, 주당배당금)
-    for r in csv.DictReader(open(ROOT / "data" / "reference" / "dividends.csv", encoding="utf-8-sig")):
-        if r.get("ex_date"):
-            divs.append((r["ex_date"].replace("-", ""), r["code"], D(r["dps"])))
+    if divs is None:
+        divs = load_dividend_events()
+
+    # 분배금이 기준가에서 빠지는 날 = 기준일 2영업일 전 종가 (분배락일 전 영업일)
+    dist_off: dict[str, str] = {}
+    for b in dist:
+        if b not in pos:
+            if not quiet:
+                print(f"  참고: 분배금 기준일 {b}가 시세 달력에 없어 반영하지 않았습니다.")
+        elif pos[b] < 2:
+            if not quiet:
+                print(f"  참고: 분배금 기준일 {b}가 시세 달력 시작 직후라 빠지는 날을 정할 수 없어 반영하지 않았습니다.")
+        else:
+            dist_off[b] = cal[pos[b] - 2]
 
     # PDF 기준일 D → 보유 기준일 = D의 전 영업일
     snap = {}
+    skipped = []
     for d, s in j["pdf"].items():
         prev = [x for x in cal if x < d]
-        if not prev:
+        if not prev or prev[-1] < cal[0]:
+            skipped.append(d)
             continue
         hold, cash = {}, D(0)
         for it in s.split(","):
-            c, q, a = it.split(":")
+            try:
+                c, q, a = it.split(":")
+            except ValueError:
+                sys.exit(f"PDF {d}의 '{it}' 형식이 틀립니다. '종목코드:수량:평가금액' 이어야 합니다.")
             if c.startswith("KRD"):          # 원화예금 등 현금 행: 평가금액을 그대로 현금으로
                 cash += D(a)
             else:
                 hold[c] = D(q)
         snap[prev[-1]] = (hold, cash, d)
+    if skipped and not quiet:
+        print(f"  참고: 시세 달력보다 앞서 재현할 수 없는 PDF 날짜 {skipped}는 건너뛰었습니다.")
+    if not snap:
+        sys.exit(f"재현할 수 있는 구성종목 날짜가 없습니다. PDF 날짜({min(j['pdf'], default='-')}~{max(j['pdf'], default='-')})가 "
+                 f"시세 기간({cal[0]}~{cal[-1]}) 안에 있는지 확인하세요.")
 
     rows = []
     for t in cal:
@@ -94,14 +125,26 @@ def main() -> None:
         # 직전 PDF 이후 배당락이 지난 종목: 미수배당금(전일 보유수량 x 주당배당금)을 더한다
         accrued = sum((hold.get(c, D(0)) * dps for ex, c, dps in divs if k < ex <= t), D(0))
         hat_raw = (stock + cash) / CU
-        # 분배금: 분배락일(기준일 전 영업일)에 거래할 NAV, 즉 기준일 2영업일 전 종가 NAV부터 빠진다
-        paid_out = sum((a for b, a in dist.items() if b in cal and k < cal[cal.index(b) - 2] <= t), D(0))
+        paid_out = sum((dist[b] for b, off in dist_off.items() if k < off <= t), D(0))
         hat = (stock + cash + accrued) / CU - paid_out
         pub = D(etf[t]["nav"])
         rows.append({"date": t, "pdf_used": pdf_d, "exact_pdf": k == t, "nav_pub": pub,
                      "nav_hat_no_div": nav_round(hat_raw), "nav_hat": nav_round(hat),
                      "err_no_div_bp": float((hat_raw / pub - 1) * 10000),
                      "err_bp": float((hat / pub - 1) * 10000), "dist_basis_day": t in dist})
+    if not rows:
+        sys.exit("재현 결과가 비었습니다. 입력 날짜와 시세 기간을 확인하세요.")
+    return rows, dist
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--input", default=str(RAW / "kodex_bank_pdf.json"), help="구성종목·분배금 JSON")
+    ap.add_argument("--out", default=None, help="결과 CSV (기본: reports/etf_replication.csv, 예시 입력이면 *_example.csv)")
+    args = ap.parse_args()
+
+    inp = Path(args.input)
+    rows, dist = replicate(inp)
 
     out = Path(args.out) if args.out else ROOT / "reports" / (
         "etf_replication_example.csv" if "example" in inp.name else "etf_replication.csv")

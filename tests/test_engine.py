@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from fundnav.fund import FundEngine, Order  # noqa: E402
 from fundnav.market import Dividend, PriceBook  # noqa: E402
-from fundnav.verify import run_checks, trustee_recalc  # noqa: E402
+from fundnav.verify import run_checks, recalc_without_ledger  # noqa: E402
 
 
 def synthetic(n_days=60, seed=1):
@@ -48,10 +48,10 @@ def build(faults=None):
     return eng, book, divs, orders, days
 
 
-def test_clean_run_matches_trustee():
+def test_clean_run_matches_recalc():
     eng, book, divs, orders, days = build()
     recs = eng.run()
-    tr = trustee_recalc(book, divs, eng.trades, eng.orders, eng.cal)
+    tr = recalc_without_ledger(book, divs, eng.trades, eng.orders, eng.cal)
     assert len(recs) == len(tr)
     mism = [(r.day, r.published_nav, t.nav) for r, t in zip(recs, tr) if r.published_nav != t.nav]
     assert not mism, mism[:5]
@@ -62,5 +62,5 @@ def test_clean_run_matches_trustee():
 
 
 if __name__ == "__main__":
-    test_clean_run_matches_trustee()
+    test_clean_run_matches_recalc()
     print("ok")
