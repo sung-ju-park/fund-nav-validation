@@ -87,9 +87,10 @@ def part_b() -> list[list]:
                           if r1["pdf_used"] == r2["pdf_used"] and not r2["exact_pdf"])
         best = min(res, key=res.get)
         txt = "  ".join(f"{'+' if s > 0 else ''}{s}일:{v:.1f}" for s, v in res.items())
-        mark = "적어 둔 날짜가 가장 잘 맞음" if best == 0 else f"{best:+d}일이 더 잘 맞음 → 확인 필요"
+        mark = ("적어 둔 날짜에서 오차 튐이 가장 작음 (공개 기준가와의 부합도이며 공시 확인은 아님)" if best == 0
+                else f"{best:+d}일에서 오차 튐이 더 작음 → 날짜 확인 필요")
         print(f"   {names[code]} {ex} ({dps}원)  {txt}  → {mark}")
-        out.append(["B 배당락일 이동", f"{names[code]} {ex}", f"가장 잘 맞는 이동 {best:+d}일 ({txt})"])
+        out.append(["B 배당락일 이동", f"{names[code]} {ex}", f"오차 튐이 가장 작은 이동 {best:+d}일 ({txt})"])
     return out
 
 

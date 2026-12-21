@@ -89,6 +89,36 @@ def test_dividend_filter_by_date_verification():
     assert {(d.code, d.ex_date) for d in only} <= {(d.code, d.ex_date) for d in allv}
 
 
+def test_date_verified_column_is_strict(tmp_dir=None):
+    # date_verified가 비어 있거나 true가 아닌 값이면 '미확인'으로 처리해야 한다
+    import tempfile
+    from fundnav.market import is_date_verified, load_dividends
+    assert is_date_verified({"date_verified": "true"})
+    assert is_date_verified({"date_verified": " TRUE "})
+    for v in ("", "false", "yes", "확인", None):
+        assert not is_date_verified({"date_verified": v})
+    assert not is_date_verified({})                          # 열 자체가 없어도 미확인
+    csv_text = ("code,name,ex_date,pay_date,dps,date_verified\n"
+                "A,A,2026-07-10,2026-07-31,100,true\n"
+                "B,B,2026-07-10,2026-07-31,100,\n"
+                "C,C,2026-07-10,2026-07-31,100,maybe\n")
+    with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8") as f:
+        f.write(csv_text)
+    only = load_dividends(Path(f.name), include_unverified_dates=False)
+    assert [d.code for d in only] == ["A"]
+
+
+def test_distribution_drop_day_boundaries():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from etf_replicate import distribution_drop_days
+    cal = ["20260601", "20260602", "20260603", "20260604", "20260605"]
+    out, skipped = distribution_drop_days(["20260601", "20260602", "20260603", "20260605", "20260530", "20260606"], cal)
+    assert out == {"20260603": "20260601", "20260605": "20260603"}    # 기준일 2영업일 전
+    assert {b for b, _ in skipped} == {"20260601", "20260602", "20260530", "20260606"}
+    assert "20261231" not in out.values()                         # 음수 인덱스로 달력 끝을 집지 않음
+    assert all(v in cal and v < k for k, v in out.items())
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_") and callable(v)]
     for t in tests:

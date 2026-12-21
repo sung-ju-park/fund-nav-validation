@@ -51,7 +51,12 @@ class Dividend:
     pay_date: date
     dps: Decimal         # 주당 배당금(원)
     source: str
-    date_verified: bool = True   # 배당락일·기준일을 출처로 확인했는지 (dividends.csv의 verified 열)
+    date_verified: bool = False  # 배당락일·기준일을 출처로 확인했는지 (dividends.csv의 date_verified 열)
+
+
+def is_date_verified(row: dict) -> bool:
+    """date_verified 열이 정확히 true일 때만 확인된 것으로 본다. 비어 있거나 다른 값이면 미확인."""
+    return (row.get("date_verified") or "").strip().lower() == "true"
 
 
 def load_dividends(path: Path, include_unverified_dates: bool = True) -> list[Dividend]:
@@ -63,7 +68,7 @@ def load_dividends(path: Path, include_unverified_dates: bool = True) -> list[Di
                 continue
             # 지급일을 확인하지 못한 건은 기간 안에 입금되지 않은 것으로 둔다(미수배당금으로 남음)
             pay = to_date(r["pay_date"]) if r.get("pay_date") else date.max
-            date_ok = "날짜: 미확인" not in r.get("verified", "")
+            date_ok = is_date_verified(r)
             if not date_ok and not include_unverified_dates:
                 continue
             out.append(Dividend(r["code"], r["name"], to_date(r["ex_date"]), pay,

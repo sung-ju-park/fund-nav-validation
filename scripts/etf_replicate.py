@@ -19,6 +19,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
+sys.path.insert(0, str(ROOT / "src"))
+from fundnav.market import is_date_verified  # noqa: E402
 CENT = D("0.01")
 
 
@@ -38,10 +40,30 @@ def load_dividend_events(include_unverified_dates: bool = True) -> list[tuple[st
     for r in csv.DictReader(open(ROOT / "data" / "reference" / "dividends.csv", encoding="utf-8-sig")):
         if not r.get("ex_date"):
             continue
-        if not include_unverified_dates and "날짜: 미확인" in r.get("verified", ""):
+        if not include_unverified_dates and not is_date_verified(r):
             continue
         out.append((r["ex_date"].replace("-", ""), r["code"], D(r["dps"])))
     return out
+
+
+def distribution_drop_days(basis_dates: list[str], cal: list[str]) -> tuple[dict[str, str], list[tuple[str, str]]]:
+    """분배금이 기준가에서 빠지는 날 = 기준일 2영업일 전 종가 (분배락일에 거래할 가격이 그 전날 종가 NAV).
+
+    돌려주는 값: ({기준일: 빠지는 날}, [(반영 못 한 기준일, 이유)])
+    - 기준일이 시세 달력에 없으면 반영하지 않는다.
+    - 기준일이 달력 첫째·둘째 날이면 빠지는 날이 달력 앞이라 정할 수 없어 반영하지 않는다
+      (음수 인덱스로 달력 끝 날짜를 잘못 집지 않게).
+    """
+    pos = {d: i for i, d in enumerate(cal)}
+    out, skipped = {}, []
+    for b in basis_dates:
+        if b not in pos:
+            skipped.append((b, "시세 달력에 없어"))
+        elif pos[b] < 2:
+            skipped.append((b, "시세 달력 시작 직후라 빠지는 날을 정할 수 없어"))
+        else:
+            out[b] = cal[pos[b] - 2]
+    return out, skipped
 
 
 def replicate(inp: Path, divs: list[tuple[str, str, D]] | None = None, quiet: bool = False):
@@ -69,22 +91,14 @@ def replicate(inp: Path, divs: list[tuple[str, str, D]] | None = None, quiet: bo
         px["006220"] = parse_prices(j["jeju"], "2026")
     etf = {r["basDt"]: r for r in csv.DictReader(open(RAW / "etf_prices.csv", encoding="utf-8-sig"))}
     cal = sorted(etf)
-    pos = {d: i for i, d in enumerate(cal)}
     dist = {b: D(a) for b, _, a in j.get("distributions", [])}
     if divs is None:
         divs = load_dividend_events()
 
-    # 분배금이 기준가에서 빠지는 날 = 기준일 2영업일 전 종가 (분배락일 전 영업일)
-    dist_off: dict[str, str] = {}
-    for b in dist:
-        if b not in pos:
-            if not quiet:
-                print(f"  참고: 분배금 기준일 {b}가 시세 달력에 없어 반영하지 않았습니다.")
-        elif pos[b] < 2:
-            if not quiet:
-                print(f"  참고: 분배금 기준일 {b}가 시세 달력 시작 직후라 빠지는 날을 정할 수 없어 반영하지 않았습니다.")
-        else:
-            dist_off[b] = cal[pos[b] - 2]
+    dist_off, skipped_dist = distribution_drop_days(list(dist), cal)
+    if not quiet:
+        for b, why in skipped_dist:
+            print(f"  참고: 분배금 기준일 {b}가 {why} 반영하지 않았습니다.")
 
     # PDF 기준일 D → 보유 기준일 = D의 전 영업일
     snap = {}
