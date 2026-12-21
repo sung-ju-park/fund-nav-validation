@@ -1,0 +1,66 @@
+"""시장 데이터(종가, 배당) 불러오기."""
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+
+def to_date(s: str) -> date:
+    s = s.strip().replace("-", "").replace("/", "")
+    return datetime.strptime(s, "%Y%m%d").date()
+
+
+@dataclass
+class PriceBook:
+    """종목코드별 일별 종가. prices[code][date] = Decimal."""
+    prices: dict[str, dict[date, Decimal]]
+    names: dict[str, str]
+
+    @property
+    def calendar(self) -> list[date]:
+        days = set()
+        for series in self.prices.values():
+            days |= set(series)
+        return sorted(days)
+
+    def close(self, code: str, d: date) -> Decimal:
+        return self.prices[code][d]
+
+    @classmethod
+    def from_api_csv(cls, path: Path, codes: list[str] | None = None) -> "PriceBook":
+        prices: dict[str, dict[date, Decimal]] = {}
+        names: dict[str, str] = {}
+        with open(path, encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                code = r["srtnCd"].strip()
+                if codes and code not in codes:
+                    continue
+                prices.setdefault(code, {})[to_date(r["basDt"])] = Decimal(r["clpr"].replace(",", ""))
+                names[code] = r.get("itmsNm", code)
+        return cls(prices, names)
+
+
+@dataclass(frozen=True)
+class Dividend:
+    code: str
+    name: str
+    ex_date: date        # 배당락일: 전 영업일 종가 보유분부터 권리
+    pay_date: date
+    dps: Decimal         # 주당 배당금(원)
+    source: str
+
+
+def load_dividends(path: Path) -> list[Dividend]:
+    out = []
+    with open(path, encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if not r.get("code") or r["code"].startswith("#") or not r.get("ex_date"):
+                continue
+            # 지급일을 확인하지 못한 건은 기간 안에 입금되지 않은 것으로 둔다(미수배당금으로 남음)
+            pay = to_date(r["pay_date"]) if r.get("pay_date") else date.max
+            out.append(Dividend(r["code"], r["name"], to_date(r["ex_date"]), pay,
+                                Decimal(r["dps"]), r.get("source", "")))
+    return out

@@ -1,0 +1,65 @@
+"""실제 은행주 종가로 가상 펀드를 운용하고, 신탁업자 방식 재계산·공고 전 점검을 돌린다."""
+from __future__ import annotations
+
+import csv
+import random
+import sys
+from decimal import Decimal
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from fundnav.fund import FundEngine, Order          # noqa: E402
+from fundnav.market import PriceBook, load_dividends, to_date  # noqa: E402
+from fundnav.verify import run_checks, trustee_recalc  # noqa: E402
+
+RAW = ROOT / "data" / "raw"
+
+
+def market_cap_weights(day) -> dict[str, Decimal]:
+    cap = {}
+    with open(RAW / "stock_prices.csv", encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if to_date(r["basDt"]) == day:
+                cap[r["srtnCd"]] = Decimal(r["clpr"]) * Decimal(r["lstgStCnt"])
+    tot = sum(cap.values())
+    return {c: v / tot for c, v in cap.items()}
+
+
+def make_orders(cal, seed=2026):
+    rnd = random.Random(seed)
+    orders = [Order("S0", cal[0], "설정", amount=Decimal(10_000_000_000))]
+    for k, d in enumerate(cal[1:-6], 1):
+        if rnd.random() < 0.35:
+            orders.append(Order(f"S{k}", d, "설정", amount=Decimal(rnd.randint(100, 800)) * 1_000_000,
+                                before_cutoff=rnd.random() < 0.7))
+        if rnd.random() < 0.25:
+            orders.append(Order(f"R{k}", d, "환매", units=Decimal(rnd.randint(100, 600)) * 1_000_000,
+                                before_cutoff=rnd.random() < 0.7))
+    return orders
+
+
+def build():
+    book = PriceBook.from_api_csv(RAW / "stock_prices.csv")
+    divs = load_dividends(ROOT / "data" / "reference" / "dividends.csv")
+    cal = book.calendar
+    w = market_cap_weights(cal[0])
+    orders = make_orders(cal)
+    eng = FundEngine(book, divs, w, orders, cal[0], cal[-1])
+    return eng, book, divs, orders, cal
+
+
+if __name__ == "__main__":
+    eng, book, divs, orders, cal = build()
+    recs = eng.run()
+    tr = trustee_recalc(book, divs, eng.trades, orders, eng.cal)
+    mism = [(r.day, r.published_nav, t.nav) for r, t in zip(recs, tr) if r.published_nav != t.nav]
+    print("영업일", len(recs), "| 체결", len(eng.trades), "| 설정·환매", len(orders))
+    print("기준가 첫날/마지막", recs[0].published_nav, recs[-1].published_nav, "| 장부≠신탁업자", len(mism))
+    print("대차일치", eng.L.trial_balance_ok(), "| 순자산=자본", eng.L.net_assets() == eng.L.equity_side())
+    fs = [f for f in run_checks(eng, tr, divs) if f.severity != "정보"]
+    from collections import Counter
+    print("경고 이상", len(fs), Counter(f.rule for f in fs))
+    for f in fs[:15]:
+        print(" ", f.day, f.rule, f.severity, f.detail)
