@@ -24,7 +24,8 @@ def market_cap_weights(day) -> dict[str, Decimal]:
             if to_date(r["basDt"]) == day:
                 cap[r["srtnCd"]] = Decimal(r["clpr"]) * Decimal(r["lstgStCnt"])
     tot = sum(cap.values())
-    return {c: v / tot for c, v in cap.items()}
+    # 종목코드 순으로 정렬: 시세 파일의 행 순서가 달라도 같은 결과가 나오게
+    return {c: cap[c] / tot for c in sorted(cap)}
 
 
 def make_orders(cal, seed=2026):

@@ -52,7 +52,8 @@ def _swap_digits(p: Decimal) -> Decimal:
 def make_faults(etype: str, eng_clean: FundEngine, dividends: list[Dividend], rnd: random.Random):
     cal = eng_clean.cal
     recs = eng_clean.records
-    held_days = [(r.day, c) for r in recs[5:-5] for c, q in r.holdings.items() if q]
+    # 정렬해서 고른다: 입력 파일의 행 순서와 상관없이 같은 시드면 같은 실험이 된다
+    held_days = sorted((r.day, c) for r in recs[5:-5] for c, q in r.holdings.items() if q)
     f = Faults()
     if etype in ("가격 자릿수 오입력(x10)", "가격 숫자 뒤바뀜", "전일 가격으로 평가"):
         d, c = rnd.choice(held_days)
@@ -62,6 +63,10 @@ def make_faults(etype: str, eng_clean: FundEngine, dividends: list[Dividend], rn
         elif etype.startswith("가격 숫자"):
             f.price_override[(c, d)] = _swap_digits(p)
         else:
+            # 전날과 종가가 같은 날에 넣으면 실제로는 틀린 게 없으므로, 종가가 달라진 날에서만 고른다
+            moved = [(d2, c2) for d2, c2 in held_days
+                     if eng_clean.book.prices[c2][cal[cal.index(d2) - 1]] != eng_clean.book.prices[c2][d2]]
+            d, c = rnd.choice(moved)
             prev = cal[cal.index(d) - 1]
             f.price_override[(c, d)] = eng_clean.book.prices[c][prev]
         return f, d, c
